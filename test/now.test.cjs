@@ -252,6 +252,26 @@ const rule = (r) => H.normRule(r, 0);
     eq([out[3].pct, out[3].end, out[3].icon.icon], [75, NOW + 3 * MIN, 'mdi:timer-outline'], 'timer: progress from duration + finishes_at');
     eq(H.evalRunning([H.normRunning({ name: 'W', state: 'sensor.ws', active_when: 'running' }, 0)], S, NOW, new Map()).length, 0,
       'active_when narrows what counts as running');
+    // end_time only (an Echo's next-timer sensor): shown while the time is ahead, hidden when unknown or past
+    const echo = [H.normRunning({ name: 'Kitchen timer', icon: 'mdi:timer-outline', end_time: 'sensor.et' }, 0)];
+    const e1 = H.evalRunning(echo, states(st('sensor.et', new Date(NOW + 2 * MIN).toISOString())), NOW, new Map());
+    eq([e1.length, e1[0] && e1[0].end, e1[0] && Math.round(e1[0].remaining)], [1, NOW + 2 * MIN, 2], 'echo timer: counts down to end_time');
+    eq(H.evalRunning(echo, states(st('sensor.et', 'unknown')), NOW, new Map()).length, 0, 'echo timer: no timer -> hidden');
+    const e2 = H.evalRunning(echo, states(st('sensor.et', new Date(NOW + 2 * MIN).toISOString(), { sorted_active: [{ originalDurationInMillis: 8 * MIN }] })), NOW, new Map());
+    eq(e2[0].pct, 75, 'echo timer: real progress from the timer length');
+    const e3 = H.evalRunning(echo, states(st('sensor.et', new Date(NOW + 1 * MIN).toISOString(), { sorted_active: [{ createdDate: NOW - 3 * MIN }] })), NOW, new Map());
+    eq(e3[0].pct, 75, 'echo timer: progress from createdDate when no length');
+    const pl = [H.normRunning({ name: 'Printer', state: 'sensor.p', layer: 'sensor.lc', layers: 'sensor.lt' }, 0)];
+    eq(H.evalRunning(pl, states(st('sensor.p', 'printing'), st('sensor.lc', '24'), st('sensor.lt', '56')), NOW, new Map())[0].layers, '24/56', 'layer count');
+    eq(H.evalRunning(pl, states(st('sensor.p', 'printing'), st('sensor.lc', '0'), st('sensor.lt', '0')), NOW, new Map())[0].layers, null, 'no total -> no layer count');
+    const pc = [H.normRunning({ name: 'Printer', state: 'sensor.p', camera: 'camera.printer' }, 0)];
+    eq(H.evalRunning(pc, states(st('sensor.p', 'printing')), NOW, new Map())[0].camera, 'camera.printer', 'camera passes through');
+    eq(H.evalRunning(pl, states(st('sensor.p', 'printing'), st('sensor.lc', '1'), st('sensor.lt', '2')), NOW, new Map())[0].camera, null, 'no camera -> null');
+    eq(H.evalRunning([H.normRunning({ name: 'P', state: 'sensor.p', camera: 'sensor.x' }, 0)], states(st('sensor.p', 'printing')), NOW, new Map())[0].camera, null, 'non-camera entity ignored');
+    const po = H.evalRunning([H.normRunning({ name: 'P', state: 'sensor.p', camera: { entity: 'camera.printer', view_select: 'select.v', view_rotate: { birdseye: 90 } } }, 0)], states(st('sensor.p', 'printing')), NOW, new Map())[0];
+    eq([po.camera, po.cameraOpts && po.cameraOpts.view_select], ['camera.printer', 'select.v'], 'object camera: entity + switch options pass through');
+    eq(H.evalRunning(pc, states(st('sensor.p', 'printing')), NOW, new Map())[0].cameraOpts, null, 'string camera: no options');
+    eq(H.evalRunning(echo, states(st('sensor.et', new Date(NOW - MIN).toISOString())), NOW, new Map()).length, 0, 'echo timer: finished -> hidden');
 
     const hist = new Map();
     const pr = [H.normRunning({ name: 'Printer', state: 'sensor.p', progress: 'sensor.pp' }, 0)];
@@ -442,6 +462,9 @@ const rule = (r) => H.normRule(r, 0);
       states: { 'sensor.sent': { entity_id: 'sensor.sent', state: '2', last_changed: ago, attributes: { entities: [
         { entity_id: 'sensor.a', name: 'Dehumidifier', integration: 'midea_ac_lan', area: 'Garage', since: ago },
         { entity_id: 'sensor.z', name: 'Door', integration: 'zwave_js', area: 'Hall', since: ago }] } } },
+      entities: { 'sensor.z': { entity_id: 'sensor.z', device_id: 'dz', platform: 'zwave_js' },
+        'button.door_ping': { entity_id: 'button.door_ping', device_id: 'dz', platform: 'zwave_js' },
+        'button.door_identify': { entity_id: 'button.door_identify', device_id: 'dz', platform: 'zwave_js' } },
       user: { name: 'T' }, language: 'en', locale: { language: 'en' },
       connection: { subscribeMessage: () => Promise.resolve(() => {}) },
       callService: (d, s, data, target) => { calls.push([d, s, data, target]); return Promise.resolve(); },
@@ -456,7 +479,8 @@ const rule = (r) => H.normRule(r, 0);
     const rowOf = (name) => $$('.det .drow').find((r) => r.textContent.includes(name));
     const act = (name, i) => rowOf(name).querySelectorAll('.da')[i];
     act('Door', 0).click(); await sleep(10);
-    eq(calls.at(-1).slice(0, 2), ['zwave_js', 'ping'], 'z-wave ping');
+    eq(calls.at(-1), ['button', 'press', {}, { entity_id: 'button.door_ping' }], 'z-wave: presses the node Ping button (no deprecated zwave_js.ping)');
+    ok(!calls.some((c) => c[0] === 'zwave_js'), 'never calls zwave_js.ping');
     act('Dehumidifier', 0).click(); await sleep(10);
     eq(calls.at(-1), ['homeassistant', 'update_entity', {}, { entity_id: 'sensor.a' }], 'other entities are asked to refresh');
     act('Dehumidifier', 1).click(); await sleep(10);
@@ -476,6 +500,80 @@ const rule = (r) => H.normRule(r, 0);
     $$('.det .dg .da')[0].click(); await sleep(10);
     eq(calls.at(-1)[1], 'reload_config_entry', 'group reload');
     ok(!!$('.det .dmsg'), 'feedback message shown');
+  }
+
+  console.log('details show_by: device (Sensor Sentinel issues)');
+  {
+    const w = makeWindow();
+    const card = w.document.createElement('glasshouse-now-card');
+    card.setConfig({ attention: [{ id: 'sent', entity: 'sensor.sent', above: 0, name: 'Devices unavailable',
+      message: '{attr_issues} to fix · {raw} down', icon_text: '{attr_issues}',
+      details: { attribute: 'entities', group_by: 'integration', actions: 'sensor_sentinel', show_by: 'device' } }] });
+    w.document.body.append(card);
+    const calls = [];
+    const ago = new Date(Date.now() - 3600e3).toISOString();
+    const older = new Date(Date.now() - 7200e3).toISOString();
+    card.hass = {
+      states: { 'sensor.sent': { entity_id: 'sensor.sent', state: '4', last_changed: ago, attributes: { issues: 3, entities: [
+        { entity_id: 'sensor.w1', name: 'Washer power', integration: 'smartthings', issue: 'integration:abc', issue_name: 'Salt Point', since: ago },
+        { entity_id: 'sensor.w2', name: 'Washer job', integration: 'smartthings', issue: 'integration:abc', issue_name: 'Salt Point', since: older },
+        { entity_id: 'sensor.h', name: 'Happiness', integration: 'spook', issue: 'device:d1', issue_name: 'Happiness', area: 'Office', since: ago }] } } },
+      user: { name: 'T' }, language: 'en', locale: { language: 'en' },
+      connection: { subscribeMessage: () => Promise.resolve(() => {}) },
+      callService: (d, s, data, target) => { calls.push([d, s, data, target]); return Promise.resolve(); },
+      callWS: (m) => { calls.push(['ws', m.type, m]); return Promise.resolve(); },
+    };
+    await sleep(30);
+    const $ = (sel) => card.shadowRoot.querySelector(sel);
+    const $$ = (sel) => [...card.shadowRoot.querySelectorAll(sel)];
+    ok($('.item').textContent.includes('3 to fix · 4 down'), '{attr_issues} fills the message');
+    $('.item .main').click();
+    await sleep(30);
+    eq($$('.det .drow').length, 2, 'one row per issue, not per entity');
+    const rowOf = (name) => $$('.det .drow').find((r) => r.textContent.includes(name));
+    ok(rowOf('Salt Point').textContent.includes('whole integration · 2 entities'), 'issue row says kind and entity count');
+    ok($('.det .dm') && $('.det .dm').textContent === '+1 more', 'issues missing from a truncated list are counted');
+    eq($$('.det .dsub').length, 0, 'entities folded by default');
+    rowOf('Salt Point').querySelector('button.dr').click(); await sleep(10);
+    eq($$('.det .dsub').map((b) => b.textContent.includes('Washer') ), [true, true], 'tap unfolds its entities');
+    rowOf('Salt Point').querySelectorAll('.da')[1].click(); await sleep(10);
+    ok($('.det .dsnz').textContent.includes('Ignore all 2 for'), 'ignore covers the whole issue');
+    $$('.det .dsnz button')[1].click(); await sleep(10);
+    eq(calls.at(-1).slice(0, 3), ['sensor_sentinel', 'snooze', { entity_id: ['sensor.w1', 'sensor.w2'], minutes: 1440 }], 'snooze sends every entity of the issue');
+    rowOf('Salt Point').querySelectorAll('.da')[0].click(); await sleep(10);
+    eq(calls.at(-1), ['homeassistant', 'update_entity', {}, { entity_id: ['sensor.w1', 'sensor.w2'] }], 'ping refreshes every entity');
+    eq(rowOf('Salt Point').querySelectorAll('.da').length, 2, 'no bulk deactivate on issue rows');
+    $$('.det .dg').find((g) => g.textContent.includes('smartthings')).querySelector('.da').click(); await sleep(10);
+    eq(calls.at(-1)[3], { entity_id: ['sensor.w1', 'sensor.w2'] }, 'group reload still gets the entities');
+  }
+
+  console.log('details: full list from sensor_sentinel/list');
+  {
+    const w = makeWindow();
+    const card = w.document.createElement('glasshouse-now-card');
+    card.setConfig({ attention: [{ id: 'sent', entity: 'sensor.sent', above: 0, name: 'Devices unavailable',
+      details: { attribute: 'entities', group_by: 'integration', actions: 'sensor_sentinel', show_by: 'device' } }] });
+    w.document.body.append(card);
+    const ago = new Date(Date.now() - 3600e3).toISOString();
+    const a = { entity_id: 'sensor.h', name: 'Happiness', integration: 'spook', issue: 'device:d1', issue_name: 'Happiness', since: ago };
+    const b = { entity_id: 'sensor.c', name: 'Cookery', integration: 'apple_homeview', issue: 'device:d2', issue_name: 'Cookery', since: ago };
+    let asked = 0;
+    card.hass = {
+      states: { 'sensor.sent': { entity_id: 'sensor.sent', state: '2', last_changed: ago, attributes: { issues: 2, truncated: true, entities: [a] } } },
+      user: { name: 'T' }, language: 'en', locale: { language: 'en' },
+      connection: { subscribeMessage: () => Promise.resolve(() => {}) },
+      callService: () => Promise.resolve(),
+      callWS: (m) => { if (m.type === 'sensor_sentinel/list') { asked++; return Promise.resolve({ count: 2, incidents: [a, b] }); } return Promise.resolve(); },
+    };
+    await sleep(30);
+    const $ = (sel) => card.shadowRoot.querySelector(sel);
+    const $$ = (sel) => [...card.shadowRoot.querySelectorAll(sel)];
+    eq(asked, 0, 'no fetch while the list is closed');
+    $('.item .main').click();
+    await sleep(50);
+    eq(asked, 1, 'opening fetches the full list once');
+    ok($$('.det .drow').some((r) => r.textContent.includes('Cookery')), 'issue beyond the attribute cap is listed');
+    ok(!$('.det .dm'), 'no "+N more" once the full list is in');
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
