@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.12.2';
+  const VERSION = '1.12.4';
   const TAG = 'glasshouse-now-card';
 
   const TICK_MS = 30000;
@@ -217,8 +217,10 @@
       transition: background var(--gh-ease), box-shadow var(--gh-ease), opacity var(--gh-ease);
     }
     .item.has-det { flex-wrap: wrap; }
+    /* basis 0: the button (with the caret inside it) fills the row; it wraps only for the details list */
+    .item.has-det .main { flex-basis: 0; }
     .item.has-det .main { cursor: pointer; }
-    .item .caret { flex: 0 0 auto; color: var(--gh-text-3); transition: transform var(--gh-ease); }
+    .item .caret { flex: 0 0 auto; margin-left: auto; color: var(--gh-text-3); transition: transform var(--gh-ease); }
     .item .caret ha-icon { --mdc-icon-size: 20px; }
     .item.open .caret { transform: rotate(180deg); }
     .det { flex: 1 0 100%; max-width: calc(100% - 50px); margin: 8px 0 2px 50px; display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
@@ -1695,18 +1697,19 @@
       row.chip = h('span', { class: 'chip', 'aria-hidden': 'true' });
       row.t = h('span', { class: 't' });
       row.m = h('span', { class: 'm' });
-      row.main = h('button', { class: 'main', type: 'button' }, [row.chip, h('span', { class: 'txt' }, [row.t, row.m])]);
+      // the caret sits inside the button, so a tap anywhere across the row (text, empty space or the arrow) opens the details
+      row.caret = h('span', { class: 'caret', 'aria-hidden': 'true' });
+      row.caret.innerHTML = '<ha-icon icon="mdi:chevron-down"></ha-icon>';
+      row.main = h('button', { class: 'main', type: 'button' }, [row.chip, h('span', { class: 'txt' }, [row.t, row.m]), row.caret]);
       row.main.addEventListener('click', () => {
         if (row.rule && row.rule.details) { row.open = !row.open; this._updateItem(row, row.item); return; }
         const id = row.item && row.item.entities[0]; if (id) this._moreInfo(id);
       });
-      row.caret = h('span', { class: 'caret', 'aria-hidden': 'true' });
-      row.caret.innerHTML = '<ha-icon icon="mdi:chevron-down"></ha-icon>';
       row.det = h('div', { class: 'det', hidden: true });
       row.lb = h('span', { class: 'lb' });
       row.fix = h('button', { class: 'fix', type: 'button' }, [row.lb, h('span', { class: 'sp' }), svg(CHECK_SVG, 'ok')]);
       row.fix.addEventListener('click', (e) => { e.stopPropagation(); this._runFix(row); });
-      row.el = h('div', { class: 'item', role: 'listitem' }, [row.bar, row.main, row.caret, row.fix, row.det]);
+      row.el = h('div', { class: 'item', role: 'listitem' }, [row.bar, row.main, row.fix, row.det]);
       row.phase = 'idle';
       return row;
     }
