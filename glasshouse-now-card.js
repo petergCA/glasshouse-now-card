@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.13.0';
+  const VERSION = '1.13.2';
   const TAG = 'glasshouse-now-card';
 
   const TICK_MS = 30000;
@@ -176,11 +176,11 @@
     }
     /* running_columns: N fixed columns, each item in its own column (its place in the config), so the rows line up with
        whatever sits below (e.g. one column per printer); an idle item leaves its column empty. Text may wrap to 3 lines. */
-    @container gh-main (min-width: 700px) {
-      .list.run-list.cols { display: grid; grid-template-columns: repeat(var(--rc, 3), minmax(0, 1fr)); align-items: stretch; }
-      .list.run-list.cols > .run { grid-column: var(--col, auto); grid-row: 1; }
-      .list.run-list.cols .run .m { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    }
+    /* switched by a ResizeObserver (class .wide at 700 px+), not a container query: iOS WebKit kept the card as tall as the
+       stacked layout after a container query turned the list into a grid, leaving a gap under the rows */
+    .list.run-list.cols.wide { display: grid; grid-template-columns: repeat(var(--rc, 3), minmax(0, 1fr)); align-items: stretch; }
+    .list.run-list.cols.wide > .run { grid-column: var(--col, auto); grid-row: 1; }
+    .list.run-list.cols.wide .run .m { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .col:empty, .col.empty { display: none; }
     @container gh-now (min-width: 700px) {
       .body.split { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0; }
@@ -334,7 +334,8 @@
     .ck svg { width: 14px; height: 14px; color: var(--gh-ok); }
     .zone.att { display: flex; flex-direction: column; }
     @container gh-now (min-width: 700px) {
-      .main-col { min-height: 100%; }
+      /* only beside the activity feed: on its own, WebKit kept a stale height through this percentage (gap under the rows) */
+      .body.split .main-col { min-height: 100%; }
       .zone.att.is-calm { flex: 1 1 auto; }
       .zone.att.is-calm .calm { flex: 1 1 auto; flex-direction: column; justify-content: center; text-align: center;
         gap: 14px; padding: 28px 24px; min-height: 220px;
@@ -1315,6 +1316,7 @@
     }
 
     disconnectedCallback() {
+      if (this._runRO) { this._runRO.disconnect(); this._runRO = null; this._runROel = null; }
       this._connected = false;
       clearInterval(this._tick);
       this._tick = null;
@@ -1999,6 +2001,13 @@
       E.run.count.style.setProperty('--c', 'var(--gh-fan)');
       const rc = this._config.running_columns;
       setCls(E.run.list, 'cols', !!rc);
+      if (rc && this._runROel !== E.run.sec && typeof ResizeObserver !== 'undefined') {
+        // measure the zone (not the list) so switching layouts can't feed back into the measurement; re-attach after a rebuild
+        if (this._runRO) this._runRO.disconnect();
+        this._runRO = new ResizeObserver(() => setCls(E.run.list, 'wide', E.run.sec.clientWidth >= 700));
+        this._runRO.observe(E.run.sec); this._runROel = E.run.sec;
+      }
+      if (rc) setCls(E.run.list, 'wide', E.run.sec.clientWidth >= 700);
       if (rc) E.run.list.style.setProperty('--rc', String(rc)); else E.run.list.style.removeProperty('--rc');
       this._reconcile(E.run.list, this._rows.run, items, () => this._createRun(), (row, it) => {
         if (rc && it.col <= rc) row.el.style.setProperty('--col', String(it.col)); else row.el.style.removeProperty('--col');
