@@ -989,7 +989,7 @@
     return cap(humanState(st));
   }
 
-  /** "24/56" from `layer` (current) and `layers` (total) entities, e.g. a 3D printer (Peter, 2026-11-25); null if unknown. */
+  /** "24/56" from `layer` (current) and `layers` (total) entities, e.g. a 3D printer; null if unknown. */
   function layerText(item, states) {
     if (!item.layer || !item.layers) return null;
     const c = states[item.layer], t = states[item.layers];
@@ -1055,7 +1055,7 @@
       }
     }
     if (Number.isFinite(end) && !Number.isFinite(remaining)) remaining = Math.max(0, (end - now) / 60000);
-    // Alexa timer sensors (end_time only) carry the timer's length: fill a real progress bar, not the sliding one (Peter, 2026-11-25)
+    // Alexa timer sensors (end_time only) carry the timer's length: fill a real progress bar, not the sliding one
     if (!Number.isFinite(pct) && endSt && Number.isFinite(end)) {
       const total = alexaTimerMs(endSt.attributes, end);
       if (total > 0) pct = clamp((1 - (end - now) / total) * 100, 0, 100);
@@ -2022,7 +2022,7 @@
       row.m = h('span', { class: 'm' });
       row.main = h('button', { class: 'main', type: 'button' }, [row.chip, h('span', { class: 'txt' }, [row.t, row.m])]);
       row.main.addEventListener('click', () => { if (row.item && row.item.entity) this._moreInfo(row.item.entity); });
-      // tapping the icon opens the item's live camera when it has one, e.g. a 3D printer (Peter, 2026-12-01)
+      // tapping the icon opens the item's live camera when it has one, e.g. a 3D printer
       row.chip.addEventListener('click', (e) => { if (row.item && row.item.camera) { e.stopPropagation(); this._haptic('light'); this._openCamera(row.item); } });
       row.big = h('div', { class: 'big' });
       row.sub = h('div', { class: 'sub' });
