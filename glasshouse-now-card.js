@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.12.4';
+  const VERSION = '1.13.0';
   const TAG = 'glasshouse-now-card';
 
   const TICK_MS = 30000;
@@ -171,8 +171,15 @@
     .col { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
     .main-col { container: gh-main / inline-size; }
     @container gh-main (min-width: 620px) {
-      .list.run-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .list.run-list > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+      .list.run-list:not(.cols) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .list.run-list:not(.cols) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+    }
+    /* running_columns: N fixed columns, each item in its own column (its place in the config), so the rows line up with
+       whatever sits below (e.g. one column per printer); an idle item leaves its column empty. Text may wrap to 3 lines. */
+    @container gh-main (min-width: 700px) {
+      .list.run-list.cols { display: grid; grid-template-columns: repeat(var(--rc, 3), minmax(0, 1fr)); align-items: stretch; }
+      .list.run-list.cols > .run { grid-column: var(--col, auto); grid-row: 1; }
+      .list.run-list.cols .run .m { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     }
     .col:empty, .col.empty { display: none; }
     @container gh-now (min-width: 700px) {
@@ -1087,10 +1094,10 @@
 
   function evalRunning(items, states, now, hist) {
     const out = [];
-    for (const it of items) {
+    for (const [i, it] of items.entries()) {
       try {
         const r = evalRunningItem(it, states || {}, now, hist);
-        if (r) out.push(r);
+        if (r) { r.col = i + 1; out.push(r); }
       } catch (e) { /* never break the card */ }
     }
     return out;
@@ -1252,6 +1259,7 @@
         attention: (att || []).map(normRule),
         attentionOn: Array.isArray(att),
         running: (run || []).map(normRunning),
+        running_columns: Number.isInteger(Number(config.running_columns)) && Number(config.running_columns) >= 2 && Number(config.running_columns) <= 6 ? Number(config.running_columns) : null,
         activity: normActivity(config.activity),
         calm_message: config.calm_message,
       };
@@ -1989,7 +1997,13 @@
       setText(E.run.count, items.length ? String(items.length) : '');
       E.run.count.hidden = !items.length;
       E.run.count.style.setProperty('--c', 'var(--gh-fan)');
-      this._reconcile(E.run.list, this._rows.run, items, () => this._createRun(), (row, it) => this._updateRun(row, it, now));
+      const rc = this._config.running_columns;
+      setCls(E.run.list, 'cols', !!rc);
+      if (rc) E.run.list.style.setProperty('--rc', String(rc)); else E.run.list.style.removeProperty('--rc');
+      this._reconcile(E.run.list, this._rows.run, items, () => this._createRun(), (row, it) => {
+        if (rc && it.col <= rc) row.el.style.setProperty('--col', String(it.col)); else row.el.style.removeProperty('--col');
+        this._updateRun(row, it, now);
+      });
     }
 
     _createRun() {
@@ -2020,13 +2034,15 @@
       setCls(row.chip, 'cam', !!it.camera);
       if (it.camera) row.chip.title = 'Live camera'; else row.chip.removeAttribute('title');
       setText(row.t, it.name);
-      let html = esc(it.status);
-      if (it.pct !== null) html += ` · <b>${it.pct}%</b>`;
-      if (it.layers) html += ` · ${esc(it.layers)}`;
+      // when the text wraps (running_columns), break only between the '·' parts, never inside "2 h 28 min left"
+      const nb = (t) => esc(t).replace(/ /g, '&nbsp;');
+      let html = nb(it.status);
+      if (it.pct !== null) html += `&nbsp;· <b>${it.pct}%</b>`;
+      if (it.layers) html += `&nbsp;· ${nb(it.layers)}`;
       if (it.remaining !== null && !it.paused) {
         // the ETA already says when; the countdown is extra detail that narrow cards drop
-        html += `<span class="${it.end ? 'opt' : ''}"> · ${it.estimated ? '~' : ''}${esc(fmtDuration(it.remaining))} left</span>`;
-      } else if (it.remaining !== null && it.paused) html += ` · ${esc(fmtDuration(it.remaining))} to go`;
+        html += `<span class="${it.end ? 'opt' : ''}">&nbsp;· ${it.estimated ? '~' : ''}${nb(`${fmtDuration(it.remaining)} left`)}</span>`;
+      } else if (it.remaining !== null && it.paused) html += `&nbsp;· ${nb(`${fmtDuration(it.remaining)} to go`)}`;
       if (row.m._html !== html) { row.m._html = html; row.m.innerHTML = html; }
 
       if (it.end && !it.paused) {

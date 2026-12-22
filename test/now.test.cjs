@@ -246,6 +246,7 @@ const rule = (r) => H.normRule(r, 0);
     );
     const out = H.evalRunning(items, S, NOW, new Map());
     eq(out.map((x) => x.name), ['Washer', 'Dish', 'Dryer', 'Pasta'], 'inactive items hidden (default inactive set is case-insensitive)');
+    eq(out.map((x) => x.col), [1, 2, 3, 4], 'each running item keeps its place in the config as its column (running_columns)');
     eq([out[0].pct, out[0].remaining, out[0].end], [64, 42, NOW + 42 * MIN], 'washer: inverted %, remaining, done-at');
     eq([out[1].pct, out[1].end, Math.round(out[1].remaining)], [88, NOW + 17 * MIN, 17], 'dishwasher: end_time timestamp');
     eq([out[2].pct, out[2].end, out[2].status], [null, null, 'Cooling'], 'unknown progress -> indeterminate');
